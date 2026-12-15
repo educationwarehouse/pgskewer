@@ -1,55 +1,19 @@
 import datetime
-import os
 import time
+import typing as t
 
 import pytest
-from pydal import DAL
+
+if t.TYPE_CHECKING:
+    # pydal-stubs keep `DAL` as `Any` on purpose; `DALBase` is the typed (type-checking only) surface
+    from pydal.base import DALBase as DAL
+else:
+    from pydal import DAL
 
 from src.pgskewer.helpers import queue_job as enqueue
+from tests.db import connect_to_db
 
-
-def start_dc():
-    os.system("cd tests; docker compose up -d")
-
-
-def stop_dc():
-    os.system("cd tests; docker compose down --timeout 0")
-
-
-def connect_to_db() -> DAL:
-    return DAL("postgres://test_user:test_password@localhost:55535/test_db")
-
-
-@pytest.fixture(scope="session", autouse=True)
-def docker_compose():
-    start_dc()
-
-    # now let's wait until healthy
-    for _ in range(10):
-        try:
-            db = connect_to_db()
-            db.executesql("SELECT id FROM pgqueuer_result;")
-            break
-        except Exception as e:
-            print(f"db still starting, waiting 1s; {type(e)} {str(e)}")
-            time.sleep(1)
-    else:  # pragma: no cover
-        print("db down too long, stopping")
-        stop_dc()
-        raise RuntimeError("db down too long, stopping")
-
-    yield
-    stop_dc()
-
-
-@pytest.fixture()
-def db():
-    yield connect_to_db()
-
-
-# for debug:
-# watch -n 1 "docker compose logs --since 2s"
-# watch -n 1 "docker compose logs --tail 3"
+# the `docker_compose` and `db` fixtures live in conftest.py
 
 ### start tests ###
 DEFAULT_TIMEOUT = 3
@@ -213,7 +177,7 @@ def test_basic_pipeline(db):
 def pipeline_job_ids(db: DAL, pipeline_id: int):
     log_data = db.executesql(
         "SELECT traceback FROM pgqueuer_log WHERE job_id = %(job_id)s AND status = 'spawned'",
-        placeholders=dict(job_id=pipeline_id),
+        placeholders={"job_id": pipeline_id},
         colnames=["job_ids"],
     )
 

@@ -9,10 +9,12 @@ from dill import dumps as dill_encode
 from dill import loads as dill_decode
 from edwh_uuid7 import uuid7
 
+from .models import PipelinePayload
+
 if t.TYPE_CHECKING:
-    from typedal import TypeDAL as DAL
-else:
-    from pydal import DAL
+    # `queue_job` works with any pydal DAL; `queue_job_async` needs typedal's async API.
+    from pydal.base import DALBase as DAL
+    from typedal import TypeDAL
 
 
 def utcnow():
@@ -22,17 +24,17 @@ def utcnow():
 @dc.dataclass
 class EnqueuedJob:
     id: int
-    key: uuid.UUID
+    key: uuid.UUID | str
 
-    _db: DAL = None
+    _db: "DAL | None" = None
 
 
 def queue_job(
-    db: DAL,
+    db: "DAL",
     entrypoint: str,
-    payload: str | dict,
+    payload: str | bytes | dict,
     priority: int = 10,
-    execute_after: t.Optional[dt.datetime] = None,
+    execute_after: dt.datetime | None = None,
     unique_key: str | uuid.UUID | None = None,
     dill: bool = False,
     commit: bool = True,
@@ -115,11 +117,11 @@ def queue_job(
 
 
 async def queue_job_async(
-    db: DAL,
+    db: "TypeDAL",
     entrypoint: str,
-    payload: str | dict,
+    payload: str | bytes | dict,
     priority: int = 10,
-    execute_after: t.Optional[dt.datetime] = None,
+    execute_after: dt.datetime | None = None,
     unique_key: str | uuid.UUID | None = None,
     dill: bool = False,
 ) -> EnqueuedJob:
@@ -150,7 +152,7 @@ async def queue_job_async(
     else:
         encoded_payload = json.dumps(payload)
 
-    async with db.session() as session:
+    async with db.session():
         # Insert the job
         result = await db.executesql_async(
             """
@@ -192,7 +194,7 @@ async def queue_job_async(
             },
         )
 
-        session.commit()
+        # leaving the `async with` block commits (or rolls back on exception)
 
     return EnqueuedJob(job_id, unique_key, db)
 
@@ -241,3 +243,65 @@ def safe_dill(data: bytes | str | None) -> t.Any | None:
         return dill_decode(data)
     except UnpicklingError:
         return None
+
+
+@t.overload
+def parse_payload[T](
+    data: bytes | str | None,
+    strict: t.Literal[False],
+    as_type: type[T],
+) -> T | None: ...
+
+
+@t.overload
+def parse_payload[T](
+    data: bytes | str | None,
+    strict: t.Literal[True],
+    as_type: type[T],
+) -> T: ...
+
+
+@t.overload
+def parse_payload(data: bytes | str | None, strict: t.Literal[False] = False) -> PipelinePayload | None: ...
+
+
+@t.overload
+def parse_payload(data: bytes | str | None, strict: t.Literal[True]) -> PipelinePayload: ...
+
+
+def parse_payload[T](
+    data: bytes | str | None,
+    strict: bool = False,
+    as_type: type[T] | None = None,
+) -> T | None:
+    """
+    Parse job payload data into a typed payload structure.
+
+    This function is a convenience wrapper around safe_json() specifically
+    for parsing pipeline payload data. By default it returns
+    `PipelinePayload | None`, but callers can override this with a
+    custom type parameter.
+
+    Args:
+        data: The payload data to parse (bytes, string, or None).
+        strict: raise exception if data is None
+        as_type: Static typing hint for callers that expect a specific payload type.
+
+    Returns:
+        The parsed payload, or None if parsing fails.
+
+    Example:
+        >>> payload_data = '{"initial": {"id": 1}, "tasks": {}}'
+        >>> payload = parse_payload(payload_data)
+        >>> print(payload["initial"])  # {"id": 1}
+    """
+
+    parsed = safe_dill(data) or safe_json(data)
+
+    if parsed is None and strict:
+        raise ValueError("parsed_payload encountered None value with strict=True")
+
+    # `as_type` is intentionally runtime-noop and exists to help static checkers.
+    _ = as_type
+
+    return parsed
