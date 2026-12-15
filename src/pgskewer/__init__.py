@@ -695,7 +695,7 @@ class ImprovedQueuer(PgQueuer):
 
     @classmethod
     @contextlib.asynccontextmanager
-    async def connect(cls, key: str = "POSTGRES_URI") -> t.AsyncGenerator[t.Self]:
+    async def connect(cls, key: str = "POSTGRES_URI") -> t.AsyncGenerator[t.Self, None]:  # noqa: UP043 - the one-argument form fails at import on 3.12
         """
         Like `from_env`, but as an async context manager that closes the connection afterward.
 
