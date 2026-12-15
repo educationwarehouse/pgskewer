@@ -1,9 +1,20 @@
 import asyncio
+import os
+import typing as t
 
 import pytest
+from pgqueuer.db import AsyncpgDriver
 from typedal import TypeDAL
 
-from src.pgskewer import safe_json, unblock
+from src.pgskewer import (
+    ImprovedQueuer,
+    _attach_worker_traceback,
+    _extract_initial_payload,
+    parse_payload,
+    safe_dill,
+    safe_json,
+    unblock,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -13,6 +24,64 @@ def test_safe_json():
     assert safe_json('{"key": "value"}') == safe_json(b'{"key": "value"}') == {"key": "value"}
     assert safe_json("invalid json") is None
     assert safe_json(None) is None
+
+
+def test_safe_dill_only_reads_bytes():
+    assert safe_dill('{"key": "value"}') is None
+    assert safe_dill(None) is None
+
+
+def test_parse_payload_strict():
+    assert parse_payload(None) is None
+
+    with pytest.raises(ValueError, match="strict=True"):
+        parse_payload(None, strict=True)
+
+
+def test_extract_initial_payload_without_pipeline():
+    assert _extract_initial_payload(None) == (None, {})
+    assert _extract_initial_payload("raw") == ("raw", {})
+
+
+def test_attach_worker_traceback_without_traceback():
+    exc = ValueError("boom")
+
+    assert _attach_worker_traceback(exc, None) is exc
+    assert not getattr(exc, "__notes__", [])
+
+
+def offline_queuer() -> ImprovedQueuer:
+    # `pipeline()` only reads the entrypoint registry, so no database connection is needed
+    return ImprovedQueuer(AsyncpgDriver(t.cast(t.Any, None)))
+
+
+def test_pipeline_rejects_invalid_steps():
+    pgq = offline_queuer()
+
+    async def unregistered(job): ...
+
+    with pytest.raises(ValueError, match="not registered as an entrypoint"):
+        pgq.pipeline(unregistered)
+
+    with pytest.raises(TypeError, match="Step must be a string, function, or Sequence"):
+        pgq.pipeline(t.cast(t.Any, 123))
+
+
+def test_pipeline_warns_about_missing_steps(capsys: pytest.CaptureFixture[str]):
+    pgq = offline_queuer()
+
+    @pgq.entrypoint("known")
+    async def known(job): ...
+
+    pgq.pipeline(["known", "missing_step", ["known", "missing_substep"]])
+    output = capsys.readouterr().out
+
+    assert "step 'missing_step' is missing" in output
+    assert "step 'missing_substep' is missing" in output
+    assert "step 'known' is missing" not in output
+
+    pgq.pipeline(["missing_step"], check=False)
+    assert capsys.readouterr().out == ""
 
 
 def time_blocker(duration):
@@ -28,8 +97,6 @@ def db_blocker():
     try:
         db.executesql("select 1")
         return 1
-    except Exception:  # noqa: BLE001
-        return 0
     finally:
         db.close()
 
@@ -42,7 +109,7 @@ def fail_blocker():
     raise UnblockTestError("boom from worker")
 
 
-def sleep_blocker(duration):
+def sleep_blocker(duration):  # pragma: no cover - its worker is killed, so it never writes coverage data
     import time
 
     time.sleep(duration)
@@ -92,3 +159,9 @@ async def test_unblock_cancel_propagates():
 
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_unblock_worker_exit_without_error_payload():
+    # os._exit ends the worker immediately, so it never writes a result or an error payload
+    with pytest.raises(RuntimeError, match="exited with status 3 without error payload"):
+        await unblock(os._exit, 3, logs=False)

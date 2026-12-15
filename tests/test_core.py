@@ -1,5 +1,4 @@
 import datetime
-import os
 import time
 import typing as t
 
@@ -12,50 +11,9 @@ else:
     from pydal import DAL
 
 from src.pgskewer.helpers import queue_job as enqueue
+from tests.db import connect_to_db  # noqa: F401 - used by the transaction tests on master
 
-
-def start_dc():
-    os.system("cd tests; docker compose up -d")
-
-
-def stop_dc():
-    os.system("cd tests; docker compose down --timeout 0")
-
-
-def connect_to_db() -> DAL:
-    return DAL("postgres://test_user:test_password@localhost:55535/test_db")
-
-
-@pytest.fixture(scope="session", autouse=True)
-def docker_compose():
-    start_dc()
-
-    # now let's wait until healthy
-    for _ in range(10):
-        try:
-            db = connect_to_db()
-            db.executesql("SELECT id FROM pgqueuer_result;")
-            break
-        except Exception as e:  # noqa: BLE001 - any error means 'not ready yet'
-            print(f"db still starting, waiting 1s; {type(e)} {e!s}")
-            time.sleep(1)
-    else:  # pragma: no cover
-        print("db down too long, stopping")
-        stop_dc()
-        raise RuntimeError("db down too long, stopping")
-
-    yield
-    stop_dc()
-
-
-@pytest.fixture()
-def db():
-    yield connect_to_db()
-
-
-# for debug:
-# watch -n 1 "docker compose logs --since 2s"
-# watch -n 1 "docker compose logs --tail 3"
+# the `docker_compose` and `db` fixtures live in conftest.py
 
 ### start tests ###
 DEFAULT_TIMEOUT = 3
