@@ -6,15 +6,9 @@ import pytest
 from pgqueuer.db import AsyncpgDriver
 from typedal import TypeDAL
 
-from src.pgskewer import (
-    ImprovedQueuer,
-    _attach_worker_traceback,
-    _extract_initial_payload,
-    parse_payload,
-    safe_dill,
-    safe_json,
-    unblock,
-)
+from src.pgskewer import ImprovedQueuer, parse_payload, safe_dill, safe_json, unblock
+from src.pgskewer.queuer import _extract_initial_payload
+from src.pgskewer.unblocking import _attach_worker_traceback
 
 pytestmark = pytest.mark.anyio
 
@@ -48,6 +42,22 @@ def test_attach_worker_traceback_without_traceback():
 
     assert _attach_worker_traceback(exc, None) is exc
     assert not getattr(exc, "__notes__", [])
+
+
+class NoNotesError(Exception):
+    def add_note(self, note: str, /) -> None:
+        raise TypeError("this exception refuses notes")
+
+
+def test_attach_worker_traceback_when_add_note_fails():
+    exc = NoNotesError("boom")
+
+    replacement = _attach_worker_traceback(exc, "Traceback: worker line 1")
+
+    # the original can't carry the traceback, so a RuntimeError with both messages replaces it
+    assert isinstance(replacement, RuntimeError)
+    assert "boom" in str(replacement)
+    assert "Traceback: worker line 1" in str(replacement)
 
 
 def offline_queuer() -> ImprovedQueuer:

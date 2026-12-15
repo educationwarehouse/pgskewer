@@ -4,10 +4,11 @@ import datetime
 
 import anyio
 import pytest
+from pgqueuer.db import AsyncpgDriver
 from typedal import TypeDAL
 
 from src.pgskewer import ImprovedQueuer
-from src.pgskewer.helpers import queue_job, queue_job_async
+from src.pgskewer.helpers import queue_job, queue_job_async, utcnow
 from tests.db import DB_URI
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("docker_compose")]
@@ -22,6 +23,7 @@ async def pgq(monkeypatch: pytest.MonkeyPatch):
     pgq = await ImprovedQueuer.from_env("PGSKEWER_TEST_DB")
     yield pgq
     # `from_env` opens its own asyncpg connection; the driver has no public way to close it
+    assert isinstance(pgq.connection, AsyncpgDriver)
     await pgq.connection._connection.close()
 
 
@@ -61,7 +63,8 @@ async def test_queue_job_async_raw_payload(async_db: TypeDAL, pgq: ImprovedQueue
 
 
 async def test_queue_job_raw_payload_and_result_without_timeout(db, pgq: ImprovedQueuer):
-    job = queue_job(db, "basic", b'{"key": "value"}')
+    # the delay makes sure the job is not done yet on `result()`'s first check, so it has to poll
+    job = queue_job(db, "basic", b'{"key": "value"}', execute_after=utcnow() + datetime.timedelta(seconds=1))
 
     # without a timeout, `result()` polls until the job is done; fail_after keeps a broken job from hanging the run
     with anyio.fail_after(RESULT_TIMEOUT):

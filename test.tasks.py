@@ -4,7 +4,7 @@ import edwh.tasks
 from edwh import task
 
 
-@task(pre=[edwh.tasks.require_sudo])
+@task(pre=[edwh.tasks.require_sudo], default=True)
 def run(c):
     tests_dir = Path("./tests")
     cov_dir = tests_dir / "coverage"

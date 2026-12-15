@@ -11,7 +11,7 @@ else:
     from pydal import DAL
 
 from src.pgskewer.helpers import queue_job as enqueue
-from tests.db import connect_to_db  # noqa: F401 - used by the transaction tests on master
+from tests.db import connect_to_db
 
 # the `docker_compose` and `db` fixtures live in conftest.py
 
