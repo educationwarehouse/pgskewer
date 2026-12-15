@@ -2,6 +2,11 @@
 
 <!--next-version-placeholder-->
 
+## v0.5.0 (2026-12-15)
+
+### Feature
+* **queue:** support enqueueing within caller transactions (disable auto-commit)
+
 ## v0.4.2 (2026-08-20)
 
 ### Fix
