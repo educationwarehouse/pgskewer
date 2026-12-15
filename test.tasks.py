@@ -8,9 +8,6 @@ from edwh import task
 def run(c):
     tests_dir = Path("./tests")
     cov_dir = tests_dir / "coverage"
-    covrc = tests_dir / ".coveragerc"
-
-    assert covrc.exists(), "what the helly"
 
     cov_dir.mkdir(exist_ok=True)
     c.sudo(f"chown -R 1050:1050 {cov_dir}")
@@ -19,5 +16,5 @@ def run(c):
 
     c.run(f"coverage combine {cov_dir}")
 
-    c.run(f"coverage html --rcfile={covrc}", hide=True)
-    c.run(f"coverage report --rcfile={covrc}")
+    c.run("coverage html", hide=True)
+    c.run("coverage report")

@@ -100,3 +100,15 @@ extend-exclude = []
 [tool.isort]
 profile = "black"
 extend_skip_glob = ["venv*"]
+
+[tool.coverage.run]
+# also measure the subprocesses that `unblock()` runs its function in
+patch = ["subprocess"]
+
+[tool.coverage.paths]
+# the pgq test container runs the code from /srv; map it back to the local paths
+source = ["./src", "/srv/src"]
+tests = ["./tests", "/srv/tests"]
+
+[tool.coverage.report]
+exclude_also = ["if t.TYPE_CHECKING:"]
