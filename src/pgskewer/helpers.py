@@ -35,6 +35,7 @@ def queue_job(
     execute_after: t.Optional[dt.datetime] = None,
     unique_key: str | uuid.UUID | None = None,
     dill: bool = False,
+    commit: bool = True,
 ) -> EnqueuedJob:
     """
     Queue a job in the pgqueuer table and log it in pgqueuer_log.
@@ -47,6 +48,9 @@ def queue_job(
         execute_after (datetime, optional): When to execute the job. Defaults to datetime.now().
         unique_key: since job ids only live temporarily, these keys can be used to uniquely identify a run.
         dill: use binary serialization instead of json?
+        commit: commit the transaction after queueing (default). Pass False to queue the job as part of
+            the caller's transaction: it only becomes visible to workers when the caller commits, and a
+            rollback removes it together with the caller's other changes.
 
     Returns:
         int: The ID of the queued job.
@@ -104,7 +108,9 @@ def queue_job(
         },
     )
 
-    db.commit()
+    if commit:
+        db.commit()
+
     return EnqueuedJob(job_id, unique_key, db)
 
 

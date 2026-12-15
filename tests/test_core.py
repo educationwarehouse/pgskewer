@@ -155,6 +155,37 @@ def test_nonexistent_consumer(db):
     assert_job_times_out(db, job.id, timeout_seconds=3)
 
 
+def _queued_rows(db: DAL, job_id: int) -> tuple[int, int]:
+    """Count the job's queue and log rows, as seen from a separate connection."""
+    other = connect_to_db()
+    try:
+        queue_rows = other.executesql(f"SELECT count(*) FROM pgqueuer WHERE id = {job_id}")[0][0]
+        log_rows = other.executesql(f"SELECT count(*) FROM pgqueuer_log WHERE job_id = {job_id}")[0][0]
+        return queue_rows, log_rows
+    finally:
+        other.close()
+
+
+def test_enqueue_without_commit_joins_the_callers_transaction(db):
+    # a nonexistent entrypoint keeps the consumer from picking the job up while we look at it
+    job = enqueue(db, "fake", {}, commit=False)
+    assert _queued_rows(db, job.id) == (0, 0), "uncommitted job must be invisible to other connections"
+
+    db.rollback()
+    assert _queued_rows(db, job.id) == (0, 0), "rollback must remove the job and its log row"
+
+    job = enqueue(db, "fake", {}, commit=False)
+    db.commit()
+    assert _queued_rows(db, job.id) == (1, 1), "the caller's commit must queue the job"
+
+
+def test_enqueue_commits_by_default(db):
+    job = enqueue(db, "fake", {})
+    db.rollback()
+
+    assert _queued_rows(db, job.id) == (1, 1), "the default keeps committing, as before"
+
+
 def test_dill_consumer(db):
     with pytest.raises(TypeError):
         _fails = enqueue(db, "dill", {"key": datetime.UTC})
